@@ -32,8 +32,8 @@ include $(ROOT)/whitefoot-kit/whitefoot.mk
 # JUnit XML (whitefoot-kit/downstream.md, "Tests in CI").
 include $(ROOT)/whitefoot-kit/tests.mk
 
-# The test programs (the end-to-end test program, the collector mutants and
-# halo-vm's two) are built by tests/build-program.py, which compiles only
+# The test programs (the end-to-end test program, the collector mutants,
+# halo-vm's two and halo-lib's two) are built by tests/build-program.py, which compiles only
 # when the compiler or a file of the program's graph and packages has changed
 # since the program was last built, by their content, so a run that changed
 # nothing a program uses does not build it again. With WHITEFOOT_CACHE set, as
@@ -228,12 +228,11 @@ hosts-vm-programs: $(PIN) $(WHITEFOOTC) FORCE
 # What fast-state.yml builds on main, so that a work's first fast run starts
 # from it: the test programs that need no mutant, and the reference Lua. It
 # runs no test.
-test-programs: $(E2E_TEST) hosts-vm-programs reference-lua
+test-programs: $(E2E_TEST) hosts-vm-programs hosts-lib reference-lua
 
 hosts-lib: $(PIN) $(WHITEFOOTC) FORCE
-	@mkdir -p $(HOSTS)
-	@cd $(ROOT)/tests/halo-lib && $(WHITEFOOTC) --graph modules.wfg --entry run -o $(HOSTS)/lib-run
-	@cd $(ROOT)/tests/halo-bench && $(WHITEFOOTC) --graph modules.wfg --entry bench -o $(HOSTS)/bench
+	@$(BUILD_PROGRAM) --graph $(ROOT)/tests/halo-lib/modules.wfg --entry run -o $(HOSTS)/lib-run
+	@$(BUILD_PROGRAM) --graph $(ROOT)/tests/halo-bench/modules.wfg --entry bench -o $(HOSTS)/bench
 
 # The JSON package against the runner's independent Python oracle
 # (tests/json), on generated documents and number texts.
