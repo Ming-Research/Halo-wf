@@ -200,16 +200,24 @@ expect() {
 }
 
 mutant() {
-  label=$1; file=$2; line=$3
+  label=$1; file=$2; line=$3; replacement=$4
   tree=$out/tree-$label
   rm -rf "$tree"
   mkdir -p "$tree/tests"
   cp -R "$root/lib" "$tree/lib"
   cp -R "$root/tests/halo-e2e" "$tree/tests/halo-e2e"
-  grep -vF "$line" "$root/$file" > "$tree/$file"
-  removed=$(( $(wc -l < "$root/$file") - $(wc -l < "$tree/$file") ))
-  if [ "$removed" != 1 ]; then
-    echo "roots mutant $label: removed $removed lines, want 1"; status=1; return
+  matched=$(grep -cF -- "$line" "$root/$file")
+  if [ "$matched" != 1 ]; then
+    echo "roots mutant $label: $matched lines hold the marking call, want 1"; status=1; return
+  fi
+  if [ -z "$replacement" ]; then
+    grep -vF -- "$line" "$root/$file" > "$tree/$file"
+  else
+    # The removed call is replaced by statements that write the heap and mark
+    # nothing, so the checker still forgets what it knew of the heap there.
+    awk -v old="$line" -v new="$replacement" \
+      'index($0, old) { match($0, /^ */); print substr($0, 1, RLENGTH) new; next } { print }' \
+      "$root/$file" > "$tree/$file"
   fi
   # build-program.py compiles only when the copy's content differs from what
   # the mutant was last built from, with the Makefile's PROGRAM_CACHE when set.
@@ -236,15 +244,15 @@ fi
 # its control, which must fail by a detected result. The label names the part,
 # the mutant and the control alike, so a part cannot run another's control.
 mutant_part() {
-  mutant_label=$1; removed_file=$2; removed_line=$3; shift 3
+  mutant_label=$1; removed_file=$2; removed_line=$3; replacement=$4; shift 4
   runs "mutant-$mutant_label" || return 0
-  mutant "$mutant_label" "$removed_file" "$removed_line"
+  mutant "$mutant_label" "$removed_file" "$removed_line" "$replacement"
   expect 1 "$mutant_label-unmarked" compare --binary "$out/mutant-$mutant_label" "$@"
 }
 
-mutant_part open-upvalues lib/halo/heap/gc.wf 'gc_mark_upvalue(heap: heap, h: upvalue);' --cases "$cases" --filter gc/open-upvalues --budgets 1,7,1000 --gc-stress
-mutant_part frame-closure lib/halo/heap/gc.wf 'gc_mark(heap: heap, v: frame_function);' --cases "$cases" --filter gc/frame-closure --budgets 1 --gc-stress --isolate-frames
-mutant_part constants lib/halo/vm/collect.wf 'pkg::heap::gc_mark(heap: &vm^.heap, v: k);' --budgets 1,7,1000 --gc-stress
+mutant_part open-upvalues lib/halo/heap/gc.wf 'gc_mark_upvalue(heap: heap, h: upvalue);' 'let masked = heap^.threads.inner[ti].entry_function;\ngc_mark(heap: heap, v: masked);' --cases "$cases" --filter gc/open-upvalues --budgets 1,7,1000 --gc-stress
+mutant_part frame-closure lib/halo/heap/gc.wf 'gc_mark(heap: heap, v: frame_function);' '' --cases "$cases" --filter gc/frame-closure --budgets 1 --gc-stress --isolate-frames
+mutant_part constants lib/halo/vm/collect.wf 'pkg::heap::gc_mark(heap: &vm^.heap, v: k);' '' --budgets 1,7,1000 --gc-stress
 
 # A part whose label has no control line ran none, and a control line whose
 # label is not in `mutants` runs only under `all`, which then ran one too many.
