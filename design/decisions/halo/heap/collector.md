@@ -43,7 +43,7 @@ The embedding reports the last collection's statistics by object kind and takes 
 - rejected: an agent proposed leaving read-only tables, and what they reach, out of each mark and sweep; the owner rejected it, because it helps no host that marks nothing read-only, and measuring what a pause is made of first was cheaper.
 
 ### decision each-coroutine-collector-edge-has-a-missing-edge-control
-Each collector edge coroutines add has a missing-edge control, a copy of the source without that line, which under collector stress must change a recorded coroutine reply, crash, or stop at setup.
+Each collector edge coroutines add has a missing-edge control, a source copy without that line or with a heap write marking nothing new, which under stress must change a reply, crash or stop at setup.
 - rejected: an agent proposed first building a complete reachability verifier; the owner rejected it, because it is much more work and coroutines would wait for it, while a control for each new edge already gives that edge a check that can fail.
 
 ### decision an-edge-no-reply-shows-is-checked-by-its-probe
