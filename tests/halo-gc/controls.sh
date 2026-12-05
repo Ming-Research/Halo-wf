@@ -216,9 +216,10 @@ mutant() {
     grep -vF -- "$line" "$root/$file" > "$tree/$file"
   else
     # The removed call is replaced by statements that write the heap and mark
-    # nothing, so the checker still forgets what it knew of the heap there.
+    # nothing, so the checker still forgets what it knew of the heap there. A
+    # newline in the replacement starts a line indented like the removed one.
     awk -v old="$line" -v new="$replacement" \
-      'index($0, old) { match($0, /^ */); print substr($0, 1, RLENGTH) new; next } { print }' \
+      'index($0, old) { match($0, /^ */); n = split(new, lines, "\n"); for (k = 1; k <= n; k++) print substr($0, 1, RLENGTH) lines[k]; next } { print }' \
       "$root/$file" > "$tree/$file"
   fi
   # build-program.py compiles only when the copy's content differs from what
