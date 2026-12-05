@@ -102,21 +102,19 @@ fn compile(engine: &Engine, chunk_name: &[u8], source: &[u8]) -> r: Result<Scrip
           let capacity = imax(wanted, doubled);
           grow(cell: &engine^.entries, capacity: capacity);
         }
-        if engine^.entries.inner.len < engine^.entries.inner.cap {
-          loop {
-            if engine^.image.consts.inner.len > engine^.constant_length {
-              let dropped = take_back(window: &engine^.image.consts.inner);
-            } else {
-              break;
-            }
+        loop {
+          if engine^.image.consts.inner.len > engine^.constant_length {
+            let dropped = take_back(window: &engine^.image.consts.inner);
+          } else {
+            break;
           }
-          let main_proto = pkg::vm::install(image: &engine^.image, vm: &engine^.vm, script: &script);
-          place_back(window: &engine^.entries.inner, value: main_proto);
-          set engine^.constant_length = engine^.image.consts.inner.len;
-          invalidate_roots(engine: engine);
-          let id = ScriptId(slot: n, generation: engine^.generation);
-          return Ok<ScriptId, CompileError>(value: id);
         }
+        let main_proto = pkg::vm::install(image: &engine^.image, vm: &engine^.vm, script: &script);
+        place_back(window: &engine^.entries.inner, value: main_proto);
+        set engine^.constant_length = engine^.image.consts.inner.len;
+        invalidate_roots(engine: engine);
+        let id = ScriptId(slot: n, generation: engine^.generation);
+        return Ok<ScriptId, CompileError>(value: id);
       }
     }
   }
