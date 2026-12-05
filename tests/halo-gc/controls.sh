@@ -2,8 +2,8 @@
 # The collector's removed-root controls ("Local root witnesses" in ../../research/experiments/halo-gc/README.md):
 # the local root cases pass with every root, and each fails once its sole
 # root is hidden from the collector or one marking call is removed (or replaced
-# by a heap write that marks nothing, where the checker would otherwise prove a
-# later test redundant): a root of
+# by a heap write that marks only what the collector already marks, where the
+# checker would otherwise prove a later test redundant): a root of
 # mark_roots (lib/halo/vm/collect.wf) or an execution field of
 # mark_thread_contents (lib/halo/heap/gc.wf), which traces the installed
 # execution after collect_if_due parks it in its thread cell. The same harness
@@ -216,8 +216,9 @@ mutant() {
     grep -vF -- "$line" "$root/$file" > "$tree/$file"
   else
     # The removed call is replaced by statements that write the heap and mark
-    # nothing, so the checker still forgets what it knew of the heap there. A
-    # newline in the replacement starts a line indented like the removed one.
+    # only what the collector already marks, so the checker still forgets what
+    # it knew of the heap there. A newline in the replacement starts a line
+    # indented like the removed one.
     awk -v old="$line" -v new="$replacement" \
       'index($0, old) { match($0, /^ */); n = split(new, lines, "\n"); for (k = 1; k <= n; k++) print substr($0, 1, RLENGTH) lines[k]; next } { print }' \
       "$root/$file" > "$tree/$file"
