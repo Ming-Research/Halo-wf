@@ -45,6 +45,10 @@ Whitefoot change and upgrading Whitefoot.
 The upgrade's benchmark is
 `research/experiments/halo-bench` (`run.py --before-binary`).
 
+Halo stays on `wf-fdb30312b4ce`, the release of the commit that Whitefoot's tag
+`pre-spec-redesign` names (specification v0.176), and takes no part in the
+periodic upgrade until the owner lifts this.
+
 ## Research and checks
 
 - Research record: `research/investigations/` and `research/experiments/`;
