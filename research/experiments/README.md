@@ -45,6 +45,10 @@ history, not current instructions ([AGENTS.md](../../AGENTS.md#design-tree-and-r
   workflow; `make check` compares the test host's texts, written with the
   `lib/fpconv` package.
 
+- [halo-test-fragments/](halo-test-fragments/README.md) — the test programs
+  built in function fragments where a compiler cache is kept, against the
+  cached whole-program build.
+
 ## Codec packages
 
 - [json/](json/RESULTS.md) — the `lib/json` package against an independent

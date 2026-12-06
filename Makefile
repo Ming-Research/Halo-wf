@@ -38,9 +38,11 @@ include $(ROOT)/whitefoot-kit/tests.mk
 # since the program was last built, by their content, so a run that changed
 # nothing a program uses does not build it again. With WHITEFOOT_CACHE set, as
 # fast.yml sets it, the compiler keeps its cache in WHITEFOOT_CACHE/halo, one
-# for every program, and builds again only what changed; without it, as in
-# check.yml, it builds without a cache. The json, number and msgpack runners
-# read WHITEFOOT_CACHE themselves (tests/compiler_cache.py).
+# for every program, builds the program in function fragments and builds again
+# only the fragments an edit changed; without it, as in check.yml, it builds
+# the whole program without a cache, as the released program is built, so the
+# check before a merge runs whole-built test programs. The json, number and
+# msgpack runners read WHITEFOOT_CACHE themselves (tests/compiler_cache.py).
 PROGRAM_CACHE := $(if $(WHITEFOOT_CACHE),$(WHITEFOOT_CACHE)/halo)
 BUILD_PROGRAM = $(PY) -B $(ROOT)/tests/build-program.py --compiler $(WHITEFOOTC) $(if $(PROGRAM_CACHE),--cache $(PROGRAM_CACHE))
 export PROGRAM_CACHE
@@ -69,7 +71,7 @@ GATE_PARTS := core $(EXTENDED_PARTS) reference
 # own name. `make part-tests PART=<part>` prints one part's, one a line.
 # TESTS is every part's, each in exactly one part, and the two checks of
 # design-readiness.yml.
-PART_TESTS_core := oracle double-text design-lint gate-parts
+PART_TESTS_core := oracle double-text design-lint gate-parts build-flags
 PART_TESTS_hosts-lib-json := hosts-lib json
 PART_TESTS_reference := number msgpack
 TESTS := $(foreach part,$(GATE_PARTS),$(or $(PART_TESTS_$(part)),$(part))) design-ready pin-ready
@@ -77,10 +79,10 @@ TESTS := $(foreach part,$(GATE_PARTS),$(or $(PART_TESTS_$(part)),$(part))) desig
 .PHONY: check check-core check-extended check-reference \
 	check-roots-base $(ROOTS_MUTANT_CHECKS) check-hosts-vm check-hosts-lib-json \
 	oracle double-text roots roots-base $(ROOTS_MUTANT_TARGETS) hosts hosts-vm hosts-lib json \
-	reference-lua number msgpack design-lint design-ready gate-parts part-tests oracle-script hosts-vm-programs test-programs FORCE
+	reference-lua number msgpack design-lint design-ready gate-parts build-flags part-tests oracle-script hosts-vm-programs test-programs FORCE
 
 # `make check` runs three groups: the core (the embedding probe, the oracle
-# corpus, the double texts, the design lint and gate-parts), the extended
+# corpus, the double texts, the design lint, gate-parts and build-flags), the extended
 # checks that need no reference build (the collector's root controls and the
 # host's protection controls, the research hosts, the JSON package) and the
 # checks against Redis 7.2.16's bundled Lua built from source (the number
@@ -265,6 +267,13 @@ msgpack: $(PIN) $(WHITEFOOTC) reference-lua FORCE
 	@cd $(ROOT) && $(PY) -B tests/msgpack/run.py --compiler $(WHITEFOOTC) --incremental \
 		--redis-src $(REFERENCE_LUA) --lua-lib $(REFERENCE_LUA)/liblua.a \
 		--scratch $(MSGPACK_SCRATCH) --generated $(MSGPACK_GENERATED)
+
+# How the test programs are built (tests/build-program.py), read from the
+# command line it gives a stand-in compiler: function fragments where a cache
+# is kept, the whole program where none is. It runs no compiler: no other
+# check notices a check before a merge that built in fragments.
+build-flags:
+	@$(PY) -B -m unittest discover -s $(ROOT)/tests -p 'test_build_program.py'
 
 # The design skill's own tests, then the lint of every live tree of the older
 # form. None is left since the tree moved to design/decisions/, so both
