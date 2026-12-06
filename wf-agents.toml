@@ -39,7 +39,7 @@ workflow = "fast.yml"
 # The owner's own machine, the self-hosted runner 14900k: an agent waits for this workflow each time it asks for tests,
 # and that machine keeps each work's build (the compiler, the test programs, the reference Lua and the compiler's cache)
 # between its runs, so a run builds again only what the work changed. Every test runs there; none needs root.
-runner = "14900k"
+runners = ["14900k"]
 # The input that takes how long the named tests may take together, which fast.yml gives run-tests.py as its budget.
 budget_input = "budget_seconds"
 # The input that takes the work's number, by which fast.yml keeps the work's build.
@@ -53,7 +53,7 @@ too_long = "25m"
 # change log and the pin of a main release (design-readiness.yml). check.yml also checks every push but those to the
 # engine's branches, and design-readiness.yml every pull request that is ready and every push to main.
 workflows = ["check.yml", "design-readiness.yml"]
-runner = "github"
+runners = ["github"]
 too_long = "90m"
 
 # Halo merges its pull requests with a merge commit, as all of them so far. A work's branch is deleted once merged, its
