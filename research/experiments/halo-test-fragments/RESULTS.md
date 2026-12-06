@@ -117,6 +117,12 @@ cache holding whole-program entries only, builds the programs cold once.
 
 ## Not done, and what it leaves open
 
+- Case 3 of the record named `truthy` (`lib/halo/value/value.wf`); the runs used
+  `is_nil` (`lib/halo/vm/state.wf`) instead. Each run needs an edit that changes
+  the function's text and leaves its result unchanged, with a different text
+  every time; `truthy` holds no integer or other expression that can vary that
+  way, while `is_nil` holds one and is called from about ninety places (`truthy`
+  from about thirty).
 - Case 1 of the record (no edit, all objects reused) was not measured as a
   build: with nothing changed the program is already up to date and is not
   built; its readings are the up-to-date runs above.
