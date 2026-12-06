@@ -14,8 +14,8 @@ on the fast workflow's runner (the 14900K), through `run_tests`, by item #686.
   commit carried a measurement-only copy of `tests/build-program.py` that
   appended the line to a file, and a replacement of the target `build-flags`
   that printed the file's last line and the cache directory's size and then
-  failed, so that its text came back in the result. The runs measured the
-  engine's own test, `oracle`, and ran the same code as the change.
+  failed, so that its text came back in the result. Every run named the tests `oracle`, then the replaced
+  `build-flags`.
 - **Sides.** Before: main's code at `5455e3c` with that script changed only to
   ask for `--report` and build whole (the cached whole-program build). After:
   the change at `12f3f34`, with the script's report appended to the file. The
@@ -96,8 +96,8 @@ item's measurement was measured on Firn and is not reproduced here.
 
 The program cache directory, which holds main's warmed fragments of every test
 program, was 716,624 KB at the first reading and 742,648 KB at the largest of
-the 25 edit builds that followed (13 after, 12 before; the two sides are not
-separated by the readings): about 1 MB for each one-line-edit build. Ten
+the 24 edit builds that followed (12 on each side; the readings do not
+separate the sides): about 1 MB for each one-line-edit build. Ten
 consecutive edits add about 10 MB to a cache of about 700 MB.
 
 A cold build happens when the program's fragments are not in the cache: the
