@@ -159,9 +159,7 @@ before the change, which count the build inside the test):
   106.9 s, `roots-mutant-frame-closure` 93.7 s, `roots-mutant-constants` 90.7 s,
   `double-text` 60.4 s;
 - allowed alone, refused together with another test of a median over 7.6 s:
-  `oracle` 32.4 s and `hosts-lib` 39.3 s (the tests of this work's runs added
-  readings of 0.2 to 25 s to these medians; they move them by less than a
-  second);
+  `oracle` 32.4 s and `hosts-lib` 39.3 s;
 - never refused, no reading: a test no fast run timed.
 
 `hosts-vm` (0.2 s with the programs built), `double-text` (0.16 s) and the
