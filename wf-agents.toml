@@ -18,7 +18,7 @@ path = "design/constitution.md"
 # Where an agent keeps what it makes for research, committed: research/investigations/ and research/experiments/.
 research = "research/"
 # How an agent names a test to `run_tests`, as check.yml, design-readiness.yml and fast.yml name it in their JUnit.
-test_names = "a test of Halo by its target in TESTS of the Makefile: `oracle` (the embedding probe, the error, sha1 and memory checks and every oracle script, both modes), `double-text`, `design-lint`, `gate-parts`, `build-flags`, `roots-base`, `roots-mutant-<label>`, `hosts-vm`, `hosts-lib`, `json`, `number`, `msgpack`, `design-ready` or `pin-ready`; or a part of `oracle` alone: `oracle/<group>/<script>`, one script of tests/halo-oracle/scripts/ without `.lua` (such as `oracle/apps/hash-cas`), `oracle/<group>`, every script of a group (`apps`, `coroutines`, `libs`, `lua-core`, `redis-api`), each in both modes at budgets 1, 7 and 1000, or `oracle/probe`, the embedding probe"
+test_names = "a test of Halo by its target in TESTS of the Makefile: `oracle` (the embedding probe, the error, sha1 and memory checks and every oracle script, both modes), `double-text`, `design-lint`, `gate-parts`, `build-flags`, `roots-base`, `roots-mutant-<label>`, `hosts-vm`, `hosts-lib`, `json`, `number`, `msgpack`, `design-ready` or `pin-ready`; or a part of `oracle` alone: `oracle/<group>/<script>`, one script of tests/halo-oracle/scripts/ without `.lua` (such as `oracle/apps/hash-cas`), `oracle/<group>`, every script of a group (`apps`, `coroutines`, `libs`, `lua-core`, `redis-api`), each in both modes at budgets 1, 7 and 1000, or `oracle/probe`, the embedding probe. In a fast check name the one oracle script, or the groups, that the change touches (`oracle/coroutines` is clearly slower than the other groups), and the small tests (`double-text`, `roots-base`, `number`, `msgpack`, `json`, `build-flags`, `gate-parts`, `design-lint`); the whole `oracle`, `roots-mutant-<label>`, `hosts-vm` and `hosts-lib` belong to the check before the merge, which runs every test, and the engine refuses a request whose tests' earlier times together pass the fast check's budget. What a test builds first is not counted in its time. The times and the reasons are in research/experiments/halo-fast-check/README.md"
 
 # Where Halo's tests are, as git pathspecs, which are all a line that changes only the tests may change: the gate's
 # runners, hosts and oracle fixtures, all under tests/ (tests/README.md). The data its tests expect: the replies recorded
@@ -40,6 +40,12 @@ workflow = "fast.yml"
 # and that machine keeps each work's build (the compiler, the test programs, the reference Lua and the compiler's cache)
 # between its runs, so a run builds again only what the work changed. Every test runs there; none needs root.
 runners = ["14900k"]
+# How long the named tests may take together: the engine refuses a request whose tests' median times in the project's
+# earlier fast runs (all of them, none dropped for age) add up to more, naming each test with its median, and fast.yml
+# stops the tests at it. What a test builds first is built by a step of fast.yml before the tests (`make prebuild`), so
+# the time held to this is the tests' own; the numbers behind 40 s and the tests it refuses are in
+# research/experiments/halo-fast-check/README.md.
+budget = "40s"
 # The input that takes how long the named tests may take together, which fast.yml gives run-tests.py as its budget.
 budget_input = "budget_seconds"
 # The input that takes the work's number, by which fast.yml keeps the work's build.

@@ -31,12 +31,17 @@
 # nothing. Every test runs there.
 #
 # Time: the engine gives the time the named tests may take together
-# (budget_seconds), which run-tests.py keeps (--budget); a test it stops for
-# that, or does not start, is said so in the results. The step that runs the
-# tests and the job have limits of their own, the repository variables
-# HALO_FAST_TEST_MINUTES and HALO_FAST_JOB_MINUTES, which are 15 and 20 where
-# they are not set: the step's is met first, so the results are still
-# written; the job's ends a job that hangs.
+# (budget_seconds, 40 s in wf-agents.toml), which run-tests.py keeps
+# (--budget); a test it stops for that, or does not start, is said so in the
+# results. What the named tests build first is not in that time: the step
+# before the tests builds it (`make prebuild` for each name, which the
+# Makefile defines once), so a test's time is its run. That step, the step
+# that runs the tests and the job have limits of their own, the repository
+# variables HALO_FAST_BUILD_MINUTES, HALO_FAST_TEST_MINUTES and
+# HALO_FAST_JOB_MINUTES, which are 5, 12 and 20 where they are not set: the
+# two steps' together are under the job's, so a build that hangs is ended by
+# its own limit and the results are still written; the job's ends a job that
+# hangs otherwise. A variable that is set takes the place of its default.
 #
 # It runs only by hand, never on a pull request: the repository is public,
 # and a trigger by a pull request would run anyone's code on the owner's
@@ -189,11 +194,29 @@ jobs:
           fi
           "$(command -v cc || echo "$RUNNER_TEMP/cc/cc")" --version | head -n 1
 
+      # What each named test builds before it runs, built here so that the
+      # budget holds the tests' own time (the head of this file). The Makefile
+      # says what a test builds (`make prebuild`); a name it does not know, or a
+      # build that fails, is said as a warning and does not stop the run: the
+      # test then builds for itself and its compile error is its own failure.
+      # Two runs of one work take turns here, on the work's lock.
+      - name: Build what the named tests run
+        if: steps.names.outputs.compiler == 'true'
+        continue-on-error: true
+        timeout-minutes: ${{ fromJSON(vars.HALO_FAST_BUILD_MINUTES || '5') }}
+        run: |
+          while IFS= read -r name; do
+            # make expands a `$` in a value given on its command line.
+            .github/fast-state.sh lock "$FAST_STATE" \
+              make --no-print-directory prebuild TEST_NAME="${name//\$/\$\$}" \
+              || echo "::warning::the build before $name did not finish; the test builds for itself"
+          done < "$RUNNER_TEMP/names"
+
       # The step's limit is met before the job's, so the next step still
       # writes the results; the head of this file says where it is set. Two
       # runs of one work take turns here, on the work's lock.
       - name: Test
-        timeout-minutes: ${{ fromJSON(vars.HALO_FAST_TEST_MINUTES || '15') }}
+        timeout-minutes: ${{ fromJSON(vars.HALO_FAST_TEST_MINUTES || '12') }}
         run: |
           # A kit from before --budget would refuse it; the step's limit
           # then holds alone.
