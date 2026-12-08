@@ -99,3 +99,113 @@ Written before the measurements of the change.
   request refused or stopped for a test whose reading after the merge is under
   10 s. Where a line is missed, the cause is looked for in the records of those
   requests before any other change.
+
+## Result of comparison 1: the test named after an edit
+
+Measured on 2026-12-07 through `run_tests`, on commits made from 218dc2a with
+the edit of `reduction_bit` (`iand(x, 1)` becomes `iand(iand(x, K), 1)`, K odd,
+a different K in each commit). The first ten requests were made together, five
+naming `oracle` alone and five naming `oracle/lua-core/string-match` alone; the
+engine runs one work's requests one after another on the work's lock, so the
+job's seconds there include the wait for the lock. The plan was one request at a
+time, which those ten were not; the five requests of `oracle/lua-core/string-match`
+after them were made one at a time, to give the job's seconds without the wait.
+The workflow used is the one on main, without the new build step, so the
+build is inside the test's seconds.
+
+| side | K | run | test s | job s |
+| --- | ---: | --- | ---: | ---: |
+| `oracle`, together | 3 | 47972163346 | 23.260 | 42 |
+| | 7 | 47972173998 | 22.106 | 37 |
+| | 11 | 47972151812 | 25.341 | 75 |
+| | 15 | 47972139837 | 24.845 | 44 |
+| | 19 | 47972168744 | 25.354 | 33 |
+| one script, together | 5 | 47972157458 | 16.789 | 64 |
+| | 9 | 47972178435 | 10.239 | 31 |
+| | 13 | 47972184103 | 13.006 | 31 |
+| | 17 | 47972135482 | 13.308 | 21 |
+| | 21 | 47972146410 | 9.846 | 52 |
+| one script, one at a time | 23 | 47972671422 | 9.791 | 17 |
+| | 25 | 47972758521 | 11.594 | 19 |
+| | 27 | 47972876294 | 9.647 | 17 |
+| | 29 | 47973048693 | 9.885 | 18 |
+| | 31 | 47973162321 | 10.140 | 17 |
+
+Medians: `oracle`, together: test 24.845 s, job 42 s. One script, together: test
+13.006 s, job 31 s. One script, one at a time: test 9.885 s, job 17 s.
+
+Against the rejecting result written above:
+
+- The one script's test is 11.8 s under the whole `oracle`'s in the same
+  conditions (together), and the job 11 s under; the whole `oracle`'s run alone
+  is about 10 s over a script's (10.185 s against 0.264 s, tree built). At least
+  5 s: not rejected.
+- The one script's job median is 31 s when the requests are made together, 1 s
+  over the 30 s line, and 17 s when they are made one at a time, as the plan
+  says; the difference is the wait for the work's lock, which a job's seconds
+  contain. At most 30 s one at a time: not rejected. The first reading is
+  reported because the line was written for the job's seconds and it was
+  missed there by 1 s.
+- Of the one script's 9.9 s, the build after the edit is about 9.6 s (the
+  front end, as #686 measured it) and the run about 0.3 s: this is the floor
+  an edit leaves, which naming a part cannot lower.
+
+## What the 40 s budget refuses, by the medians in the store
+
+By the median of each test's time in the earlier fast runs (the readings above
+before the change, which count the build inside the test):
+
+- refused alone (median over 40 s): `hosts-vm` 280.7 s, `roots-mutant-open-upvalues`
+  106.9 s, `roots-mutant-frame-closure` 93.7 s, `roots-mutant-constants` 90.7 s,
+  `double-text` 60.4 s;
+- allowed alone, refused together with another test of a median over 7.6 s:
+  `oracle` 32.4 s and `hosts-lib` 39.3 s (the tests of this work's runs added
+  readings of 0.2 to 25 s to these medians; they move them by less than a
+  second);
+- never refused, no reading: a test no fast run timed.
+
+`hosts-vm` (0.2 s with the programs built), `double-text` (0.16 s) and the
+three mutants (8 to 10 s with a warm cache, in the #686 readings) are refused by
+numbers from before #686's fragment builds and before the build left the tests'
+time. A refused request leaves no reading, so those medians do not move: the
+engine's median has no window of age (`fast_medians`), which is the cause. A
+window on the median there would let them in on their present times; it is not
+done in this work. `json`, `number` and `msgpack` have runners that build
+their own programs and count that build, about the front end of one edit (7 to
+10 s), inside the budget.
+
+## What the check of the build step and the budget needs from a merge
+
+The engine reads `wf-agents.toml` and `fast.yml` from main. Before the merge the
+budget refuses nothing new and the build step does not run, so the following
+are checked after it:
+
+1. a commit with an edit, naming `oracle/lua-core/string-match`: the test's own
+   seconds are under 2 s while the job holds the build (the step before it);
+2. a commit that does not compile, naming the same test: the test is red with
+   the compiler's message;
+3. `hosts-vm` is refused for its budget, with its median named, and nothing runs.
+
+What was checked before the merge: `gate-parts` fails on a commit with a test
+name in neither `PREBUILD_*` nor `NOT_PREBUILT` (run 47971828165, "not in
+exactly one of PREBUILD_* and NOT_PREBUILT, or not a test: zzz-unlisted") and
+on one with a test family whose head has none (run 47971816444, "zzz/*(family)"),
+and passes on this change's commit (run 47971822690). The recipe of `prebuild`
+and the step's shell run a compiler and are not run before the merge.
+
+## Comparison 2, after the merge
+
+To be made from the engine's records, on the first 20 requests of ordinary
+works after the merge (none in a batch of concurrent requests of one work):
+
+```sql
+select t.reading, j.millis/1000.0 as job_s, j.queued_millis/1000.0 as queued_s
+from timed t join timed_jobs j on j.work = t.work and j.at = t.at
+join works w on w.number = t.work join items i on i.number = w.item
+where i.project = 'Halo-wf' and t.source = 'fast' and t.reading > :merge_reading
+order by t.reading limit 20;
+```
+
+with the seconds of each test from `timed_tests` and the refused or stopped
+requests from `short_of_time`. The lines are those under "What would reject
+the change".
