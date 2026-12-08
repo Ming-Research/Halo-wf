@@ -108,10 +108,11 @@ a different K in each commit). The first ten requests were made together, five
 naming `oracle` alone and five naming `oracle/lua-core/string-match` alone; the
 engine runs one work's requests one after another on the work's lock, so the
 job's seconds there include the wait for the lock. The plan was one request at a
-time, which those ten were not; the five requests of `oracle/lua-core/string-match`
-after them were made one at a time, to give the job's seconds without the wait.
-The workflow used is the one on main, without the new build step, so the
-build is inside the test's seconds.
+time, which those ten were not; so each side was then measured again with five
+requests made one at a time (commits from 218dc2a for the script, from 2b2c533
+for `oracle`), which give the job's seconds without the wait. The workflow used
+is the one on main, without the new build step, so the build is inside the
+test's seconds.
 
 | side | K | run | test s | job s |
 | --- | ---: | --- | ---: | ---: |
@@ -130,21 +131,28 @@ build is inside the test's seconds.
 | | 27 | 47972876294 | 9.647 | 17 |
 | | 29 | 47973048693 | 9.885 | 18 |
 | | 31 | 47973162321 | 10.140 | 17 |
+| `oracle`, one at a time | 33 | 47974968082 | 21.913 | 30 |
+| | 35 | 47975079449 | 21.856 | 30 |
+| | 37 | 47975185610 | 20.806 | 28 |
+| | 39 | 47975296068 | 21.559 | 29 |
+| | 41 | 47975438466 | 19.958 | 27 |
 
 Medians: `oracle`, together: test 24.845 s, job 42 s. One script, together: test
-13.006 s, job 31 s. One script, one at a time: test 9.885 s, job 17 s.
+13.006 s, job 31 s. `oracle`, one at a time: test 21.559 s, job 29 s. One
+script, one at a time: test 9.885 s, job 17 s.
 
 Against the rejecting result written above:
 
-- The one script's test is 11.8 s under the whole `oracle`'s in the same
-  conditions (together), and the job 11 s under; the whole `oracle`'s run alone
-  is about 10 s over a script's (10.185 s against 0.264 s, tree built). At least
-  5 s: not rejected.
-- The one script's job median is 31 s when the requests are made together, 1 s
-  over the 30 s line, and 17 s when they are made one at a time, as the plan
-  says; the difference is the wait for the work's lock, which a job's seconds
-  contain. At most 30 s one at a time: not rejected. The first reading is
-  reported because the line was written for the job's seconds and it was
+- In the plan's conditions (one at a time) the one script's test is 11.7 s
+  under the whole `oracle`'s and its job 12 s under; together, 11.8 s and 11 s.
+  The whole `oracle`'s run alone is about 10 s over a script's (10.185 s against
+  0.264 s, tree built), which is what both pairs show. At least 5 s: not
+  rejected.
+- The one script's job median is 17 s when the requests are made one at a time,
+  as the plan says, and 31 s when they are made together, 1 s over the 30 s
+  line: the difference is the wait for the work's lock, which a job's seconds
+  contain. At most 30 s one at a time: not rejected. The reading made together
+  is reported because the line was written for the job's seconds and it was
   missed there by 1 s.
 - Of the one script's 9.9 s, the build after the edit is about 9.6 s (the
   front end, as #686 measured it) and the run about 0.3 s: this is the floor
@@ -184,12 +192,31 @@ are checked after it:
    the compiler's message;
 3. `hosts-vm` is refused for its budget, with its median named, and nothing runs.
 
-What was checked before the merge: `gate-parts` fails on a commit with a test
-name in neither `PREBUILD_*` nor `NOT_PREBUILT` (run 47971828165, "not in
-exactly one of PREBUILD_* and NOT_PREBUILT, or not a test: zzz-unlisted") and
-on one with a test family whose head has none (run 47971816444, "zzz/*(family)"),
-and passes on this change's commit (run 47971822690). The recipe of `prebuild`
-and the step's shell run a compiler and are not run before the merge.
+What was checked before the merge. `gate-parts` checks, without a compiler,
+what the Makefile says about what each test builds first: every test is in
+exactly one of `PREBUILD_*` and `NOT_PREBUILT`, nothing in them is not a test,
+every family's head has a `PREBUILD_`, and `make prebuild` (run for every test
+and for two family names with `PREBUILD_DRY=1`, which builds nothing and checks
+with `make -n` that make knows the target) goes to the target the table names,
+says "builds nothing apart" for a `NOT_PREBUILT` name and fails for a name in
+neither. Each condition was made to fail once, on research commits made with git
+from the commit before it, on no branch:
+
+| condition | planted change | run | what `gate-parts` said |
+| --- | --- | --- | --- |
+| a test in neither list | a name added to `TESTS` | 47971828165 | `zzz-unlisted` |
+| a family head with no `PREBUILD_` | `zzz/*` added to `TEST_FAMILIES` | 47971816444 | `zzz/*(family)` |
+| a target misspelled | `PREBUILD_hosts-vm = hosts-vm-programz` | 47974188583 | `hosts-vm(prebuild failed)` |
+| an unknown name accepted | the unknown name's `exit 1` made `exit 0` | 47974202301 | `unlisted-test(prebuild accepted it)` |
+| a test in both lists | `msgpack` added to `NOT_PREBUILT` | 47974207511 | `msgpack msgpack(prebuild said: prebuild: msgpack builds nothing apart)` |
+| a name that is no test | `PREBUILD_zzz-gone = reference-lua` | 47974212493 | `zzz-gone(not a test)` |
+| a wrong head of a name | the head cut at `-` instead of `/` | 47974192383 | `prebuild failed` for every test with a `-` or `/` |
+
+`gate-parts` passes on this change's commits: 47971822690 (first form of the
+check), 47974196996 (with the dispatch check) and the last. The first two rows
+were planted on the first form of the check, the others on the form with the
+dispatch check. What is not run before the merge: the step of `fast.yml` and
+the real build `make prebuild` starts, which call the compiler.
 
 ## Comparison 2, after the merge
 
