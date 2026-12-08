@@ -76,10 +76,30 @@ PART_TESTS_hosts-lib-json := hosts-lib json
 PART_TESTS_reference := number msgpack
 TESTS := $(foreach part,$(GATE_PARTS),$(or $(PART_TESTS_$(part)),$(part))) design-ready pin-ready
 
+# What each test builds before it runs, so that the fast workflow builds it in
+# a step of its own and the test's time (which the engine's budget holds to 40
+# seconds) is its run alone. `PREBUILD_<test>` is the target that builds it; a
+# name of a family (`oracle/<group>/<script>`) is its head, the part before the
+# first `/`. A test that builds no program before it runs is in NOT_PREBUILT:
+# the design checks and gate-parts build none, `json`'s runner builds its own
+# program, and a mutant's build is of a mutated copy of the tree made inside
+# the test, which cannot be built apart. Every name of TESTS is in exactly one
+# of the two, and every family's head has a `PREBUILD_` (gate-parts checks it),
+# so a new test cannot leave its build in the budget unnoticed.
+PREBUILD_oracle = $(E2E_TEST)
+PREBUILD_double-text = $(E2E_TEST)
+PREBUILD_roots-base = $(E2E_TEST)
+PREBUILD_hosts-vm = hosts-vm-programs
+PREBUILD_hosts-lib = hosts-lib
+PREBUILD_number = reference-lua
+PREBUILD_msgpack = reference-lua
+PREBUILT = $(patsubst PREBUILD_%,%,$(filter PREBUILD_%,$(.VARIABLES)))
+NOT_PREBUILT = design-lint gate-parts build-flags design-ready pin-ready json $(ROOTS_MUTANT_TARGETS)
+
 .PHONY: check check-core check-extended check-reference \
 	check-roots-base $(ROOTS_MUTANT_CHECKS) check-hosts-vm check-hosts-lib-json \
 	oracle double-text roots roots-base $(ROOTS_MUTANT_TARGETS) hosts hosts-vm hosts-lib json \
-	reference-lua number msgpack design-lint design-ready gate-parts build-flags part-tests oracle-script hosts-vm-programs test-programs FORCE
+	reference-lua number msgpack design-lint design-ready gate-parts build-flags part-tests oracle-script hosts-vm-programs test-programs prebuild FORCE
 
 # `make check` runs three groups: the core (the embedding probe, the oracle
 # corpus, the double texts, the design lint, gate-parts and build-flags), the extended
@@ -111,8 +131,10 @@ part-tests:
 
 # The parts stay in step, checked without compiling anything: check.yml's
 # matrix runs exactly GATE_PARTS, each once, so every check of `make check`
-# has a CI job; and controls.sh's parts (ROOTS_PART=list) are exactly base and
-# one mutant-<label> per ROOTS_MUTANTS label, so every roots part has a target.
+# has a CI job; controls.sh's parts (ROOTS_PART=list) are exactly base and one
+# mutant-<label> per ROOTS_MUTANTS label, so every roots part has a target; and
+# every test and every family of tests says what it builds first (PREBUILD_*
+# and NOT_PREBUILT above), so the fast workflow's build step misses none.
 GATE_WORKFLOW := $(ROOT)/.github/workflows/check.yml
 ROOTS_SCRIPT := $(ROOT)/tests/halo-gc/controls.sh
 gate-parts:
@@ -125,7 +147,54 @@ gate-parts:
 	want=$$(printf '%s\n' base $(ROOTS_MUTANTS:%=mutant-%) | sort | tr '\n' ' '); \
 	if [ "$$roots" != "$$want" ]; then \
 		echo "gate parts: controls.sh lists [ $$roots], the Makefile has targets for [ $$want]"; exit 1; fi; \
-	echo "gate parts: check.yml's $(words $(GATE_PARTS)) jobs match make check's parts; controls.sh's parts match roots-base and the $(words $(ROOTS_MUTANTS)) mutant targets"
+	set -f; prebuilt=" $(PREBUILT) "; unbuilt=" $(NOT_PREBUILT) "; tests=" $(TESTS) "; bad=""; \
+	for t in $(TESTS); do \
+		in_prebuilt=0; in_unbuilt=0; \
+		case "$$prebuilt" in *" $$t "*) in_prebuilt=1 ;; esac; \
+		case "$$unbuilt" in *" $$t "*) in_unbuilt=1 ;; esac; \
+		[ $$((in_prebuilt + in_unbuilt)) = 1 ] || bad="$$bad $$t"; \
+	done; \
+	for t in $(PREBUILT) $(NOT_PREBUILT); do \
+		case "$$tests" in *" $$t "*) ;; *) bad="$$bad $$t(not a test)" ;; esac; \
+	done; \
+	for f in $(foreach family,$(TEST_FAMILIES),$(firstword $(subst /, ,$(firstword $(subst =, ,$(family)))))); do \
+		case "$$prebuilt" in *" $$f "*) ;; *) bad="$$bad $$f/*(family)" ;; esac; \
+	done; \
+	for pair in $(foreach t,$(PREBUILT),$(t)=$(PREBUILD_$(t))) oracle/probe=$(PREBUILD_oracle) oracle/apps/hash-cas=$(PREBUILD_oracle); do \
+		t=$${pair%%=*}; want=$${pair#*=}; \
+		got=$$($(MAKE) --no-print-directory prebuild TEST_NAME="$$t" PREBUILD_DRY=1 2>&1) || { bad="$$bad $$t(prebuild failed)"; continue; }; \
+		[ "$$got" = "prebuild: $$t -> $$want" ] || bad="$$bad $$t(prebuild said: $$got)"; \
+	done; \
+	for t in $(NOT_PREBUILT); do \
+		got=$$($(MAKE) --no-print-directory prebuild TEST_NAME="$$t" PREBUILD_DRY=1 2>&1) || { bad="$$bad $$t(prebuild failed)"; continue; }; \
+		[ "$$got" = "prebuild: $$t builds nothing apart" ] || bad="$$bad $$t(prebuild said: $$got)"; \
+	done; \
+	if $(MAKE) --no-print-directory prebuild TEST_NAME=unlisted-test > /dev/null 2>&1; then bad="$$bad unlisted-test(prebuild accepted it)"; fi; \
+	if [ -n "$$bad" ]; then \
+		echo "gate parts: not in exactly one of PREBUILD_* and NOT_PREBUILT, not a test, or prebuild does not do what they say:$$bad"; exit 1; fi; \
+	echo "gate parts: check.yml's $(words $(GATE_PARTS)) jobs match make check's parts; controls.sh's parts match roots-base and the $(words $(ROOTS_MUTANTS)) mutant targets; each of the $(words $(TESTS)) tests and each family says what it builds first, and make prebuild follows it"
+
+# What `prebuild` builds for a test name: the target of its PREBUILD_, nothing
+# for a name in NOT_PREBUILT, and UNKNOWN for a name in neither. A name's head is
+# the part before the first `/`.
+fast-head = $(firstword $(subst /, ,$(1)))
+prebuild-of = $(if $(filter $(call fast-head,$(1)),$(NOT_PREBUILT)),,$(if $(filter $(call fast-head,$(1)),$(PREBUILT)),$(PREBUILD_$(call fast-head,$(1))),UNKNOWN))
+
+# Builds what the test named in TEST_NAME builds before it runs, for the fast
+# workflow's step that builds apart from the budget. A name in neither list
+# fails, and says so. With PREBUILD_DRY set it builds nothing: it says which
+# target it would build and checks that make knows the target (gate-parts runs
+# it so, for every test). The recipe reads the name from the environment, not
+# from make's text, so that the name cannot change the command.
+prebuild:
+	@target='$(call prebuild-of,$(TEST_NAME))'; \
+	case "$$target" in \
+		UNKNOWN) echo "prebuild: '$$TEST_NAME' is in neither PREBUILD_* nor NOT_PREBUILT" >&2; exit 1 ;; \
+		'') echo "prebuild: $$TEST_NAME builds nothing apart" ;; \
+		*) if [ -n "$(PREBUILD_DRY)" ]; then \
+			echo "prebuild: $$TEST_NAME -> $$target"; exec $(MAKE) -n --no-print-directory $$target > /dev/null; fi; \
+			exec $(MAKE) --no-print-directory $$target ;; \
+	esac
 
 # The end-to-end comparison: tests/halo-e2e builds a test
 # program that runs scripts through pkg::embed and an in-memory host, and its
