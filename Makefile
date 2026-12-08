@@ -160,17 +160,41 @@ gate-parts:
 	for f in $(foreach family,$(TEST_FAMILIES),$(firstword $(subst /, ,$(firstword $(subst =, ,$(family)))))); do \
 		case "$$prebuilt" in *" $$f "*) ;; *) bad="$$bad $$f/*(family)" ;; esac; \
 	done; \
+	for pair in $(foreach t,$(PREBUILT),$(t)=$(PREBUILD_$(t))) oracle/probe=$(PREBUILD_oracle) oracle/apps/hash-cas=$(PREBUILD_oracle); do \
+		t=$${pair%%=*}; want=$${pair#*=}; \
+		got=$$($(MAKE) --no-print-directory prebuild TEST_NAME="$$t" PREBUILD_DRY=1 2>&1) || { bad="$$bad $$t(prebuild failed)"; continue; }; \
+		[ "$$got" = "prebuild: $$t -> $$want" ] || bad="$$bad $$t(prebuild said: $$got)"; \
+	done; \
+	for t in $(NOT_PREBUILT); do \
+		got=$$($(MAKE) --no-print-directory prebuild TEST_NAME="$$t" PREBUILD_DRY=1 2>&1) || { bad="$$bad $$t(prebuild failed)"; continue; }; \
+		[ "$$got" = "prebuild: $$t builds nothing apart" ] || bad="$$bad $$t(prebuild said: $$got)"; \
+	done; \
+	if $(MAKE) --no-print-directory prebuild TEST_NAME=unlisted-test > /dev/null 2>&1; then bad="$$bad unlisted-test(prebuild accepted it)"; fi; \
 	if [ -n "$$bad" ]; then \
-		echo "gate parts: not in exactly one of PREBUILD_* and NOT_PREBUILT, or not a test:$$bad"; exit 1; fi; \
-	echo "gate parts: check.yml's $(words $(GATE_PARTS)) jobs match make check's parts; controls.sh's parts match roots-base and the $(words $(ROOTS_MUTANTS)) mutant targets; each of the $(words $(TESTS)) tests and each family says what it builds first"
+		echo "gate parts: not in exactly one of PREBUILD_* and NOT_PREBUILT, not a test, or prebuild does not do what they say:$$bad"; exit 1; fi; \
+	echo "gate parts: check.yml's $(words $(GATE_PARTS)) jobs match make check's parts; controls.sh's parts match roots-base and the $(words $(ROOTS_MUTANTS)) mutant targets; each of the $(words $(TESTS)) tests and each family says what it builds first, and make prebuild follows it"
 
-# Builds what the test named in TEST_NAME builds before it runs (PREBUILD_*
-# above), for the fast workflow's step that builds apart from the budget. A
-# name in neither list fails, and says so. The recipe reads the name from the
-# environment, not from make's text, so that the name cannot change the command.
-FAST_HEAD = $(firstword $(subst /, ,$(TEST_NAME)))
+# What `prebuild` builds for a test name: the target of its PREBUILD_, nothing
+# for a name in NOT_PREBUILT, and UNKNOWN for a name in neither. A name's head is
+# the part before the first `/`.
+fast-head = $(firstword $(subst /, ,$(1)))
+prebuild-of = $(if $(filter $(call fast-head,$(1)),$(NOT_PREBUILT)),,$(if $(filter $(call fast-head,$(1)),$(PREBUILT)),$(PREBUILD_$(call fast-head,$(1))),UNKNOWN))
+
+# Builds what the test named in TEST_NAME builds before it runs, for the fast
+# workflow's step that builds apart from the budget. A name in neither list
+# fails, and says so. With PREBUILD_DRY set it builds nothing: it says which
+# target it would build and checks that make knows the target (gate-parts runs
+# it so, for every test). The recipe reads the name from the environment, not
+# from make's text, so that the name cannot change the command.
 prebuild:
-	@$(if $(filter $(FAST_HEAD),$(NOT_PREBUILT)),true,$(if $(filter $(FAST_HEAD),$(PREBUILT)),$(MAKE) --no-print-directory $(PREBUILD_$(FAST_HEAD)),echo "prebuild: '$$TEST_NAME' is in neither PREBUILD_* nor NOT_PREBUILT" >&2; exit 1))
+	@target='$(call prebuild-of,$(TEST_NAME))'; \
+	case "$$target" in \
+		UNKNOWN) echo "prebuild: '$$TEST_NAME' is in neither PREBUILD_* nor NOT_PREBUILT" >&2; exit 1 ;; \
+		'') echo "prebuild: $$TEST_NAME builds nothing apart" ;; \
+		*) if [ -n "$(PREBUILD_DRY)" ]; then \
+			echo "prebuild: $$TEST_NAME -> $$target"; exec $(MAKE) -n --no-print-directory $$target > /dev/null; fi; \
+			exec $(MAKE) --no-print-directory $$target ;; \
+	esac
 
 # The end-to-end comparison: tests/halo-e2e builds a test
 # program that runs scripts through pkg::embed and an in-memory host, and its
