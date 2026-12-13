@@ -31,6 +31,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  hosted:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WHITEFOOT_CACHE: ${{ github.workspace }}/build/whitefoot-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+          persist-credentials: false
+      - uses: ./whitefoot-kit/ci/compiler-cache
+        with:
+          warm: test-programs
+
   main:
     name: build main, remove unused (14900k)
     runs-on: [self-hosted, 14900k]

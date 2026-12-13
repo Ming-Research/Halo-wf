@@ -17,7 +17,11 @@
 # `oracle/apps/hash-cas`, one oracle script; run-tests.py runs it through the
 # family's target and reports it under the name given.
 #
-# The tests run on the owner's own machine, the self-hosted runner 14900k, as
+# GitHub takes a request when the local runners are busy. It restores
+# whitefootc's records from main and installs the pinned release's LLVM.
+# An older checkout without the kit action still builds from source.
+#
+# Normally the tests run on the owner's own machine, the self-hosted runner 14900k, as
 # the fast workflow of wf-agents does, because an agent waits for this
 # workflow each time it asks for tests. The build is kept per work, not per
 # runner, so that a work's runs build again only what the work changed since
@@ -59,7 +63,7 @@ on:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
       runner:
-        description: The machine the engine picked for the run, the label of the runners its self-hosted jobs run on, which the run's name holds
+        description: A self-hosted runner label or github for a fresh Ubuntu machine
         # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
         required: false
         default: '14900k'
@@ -88,13 +92,14 @@ permissions:
 
 jobs:
   tests:
-    name: tests (14900k)
-    runs-on: [self-hosted, "${{ inputs.runner }}"]
+    name: tests (${{ inputs.runner }})
+    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
     # The job's limit; the head of this file says where it is set.
     timeout-minutes: ${{ fromJSON(vars.HALO_FAST_JOB_MINUTES || '20') }}
     env:
-      TESTS_JUNIT: ${{ github.workspace }}/build/test-results/tests (14900k).xml
-      TESTS_SUITE: tests (14900k)
+      FAST_RUNNER: ${{ inputs.runner }}
+      TESTS_JUNIT: ${{ github.workspace }}/build/test-results/tests (${{ inputs.runner }}).xml
+      TESTS_SUITE: tests (${{ inputs.runner }})
       TESTS_STOP: ${{ inputs.test_stop }}
       TESTS_BUDGET: ${{ inputs.budget_seconds }}
     steps:
@@ -131,7 +136,11 @@ jobs:
           state=$(.github/fast-state.sh use "$WORK")
           echo "FAST_STATE=$state" >> "$GITHUB_ENV"
           echo "HALO_BUILD=$state/build" >> "$GITHUB_ENV"
-          echo "WHITEFOOT_CACHE=$state/cache" >> "$GITHUB_ENV"
+          if [ "$FAST_RUNNER" = github ]; then
+            echo "WHITEFOOT_CACHE=$GITHUB_WORKSPACE/build/whitefoot-cache" >> "$GITHUB_ENV"
+          else
+            echo "WHITEFOOT_CACHE=$state/cache" >> "$GITHUB_ENV"
+          fi
           echo "The build of this run is kept in $state"
 
       # The names given, one a line, and whether they need the compiler.
@@ -172,8 +181,16 @@ jobs:
       # own, which no job may change, so the job checks it (make
       # toolchain-check, which downloads the compiler first when the work's
       # build lacks it, holding the work's lock) and installs nothing.
+      - name: Restore main's compiler cache on GitHub
+        if: inputs.runner == 'github' && steps.names.outputs.compiler == 'true' && hashFiles('whitefoot-kit/ci/compiler-cache/action.yml') != ''
+        uses: ./whitefoot-kit/ci/compiler-cache
+
+      - name: Install the pinned release's LLVM on GitHub
+        if: inputs.runner == 'github' && steps.names.outputs.compiler == 'true'
+        run: make toolchain
+
       - name: Download the pinned compiler and check the machine's LLVM
-        if: steps.names.outputs.compiler == 'true'
+        if: inputs.runner != 'github' && steps.names.outputs.compiler == 'true'
         run: |
           .github/fast-state.sh lock "$FAST_STATE" make toolchain-check
           ld.lld --version

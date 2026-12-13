@@ -39,7 +39,9 @@ workflow = "fast.yml"
 # The owner's own machine, the self-hosted runner 14900k: an agent waits for this workflow each time it asks for tests,
 # and that machine keeps each work's build (the compiler, the test programs, the reference Lua and the compiler's cache)
 # between its runs, so a run builds again only what the work changed. Every test runs there; none needs root.
-runners = ["14900k"]
+# When the local runners are busy, the hosted job uses the same tests and
+# restores Whitefoot compiler records from the last compatible main build.
+runners = ["14900k", "github"]
 # How long the named tests may take together: the engine refuses a request whose tests' median times in the project's
 # earlier fast runs (all of them, none dropped for age) add up to more, naming each test with its median, and fast.yml
 # stops the tests at it. What a test builds first is built by a step of fast.yml before the tests (`make prebuild`), so
