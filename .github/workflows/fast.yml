@@ -17,22 +17,9 @@
 # `oracle/apps/hash-cas`, one oracle script; run-tests.py runs it through the
 # family's target and reports it under the name given.
 #
-# GitHub takes a request when the local runners are busy. It restores
+# Each GitHub runner starts with a clean checkout. It restores
 # whitefootc's records from main and installs the pinned release's LLVM.
 # An older checkout without the kit action still builds from source.
-#
-# Normally the tests run on the owner's own machine, the self-hosted runner 14900k, as
-# the fast workflow of wf-agents does, because an agent waits for this
-# workflow each time it asks for tests. The build is kept per work, not per
-# runner, so that a work's runs build again only what the work changed since
-# its last run, whichever runner takes it (.github/fast-state.sh): the
-# compiler's download, the test programs, the reference Lua built from Redis
-# 7.2.16's source and the compiler's cache are in
-# $HOME/fast-state/Halo-wf/<work>/, which a work's first run copies from
-# main/, which fast-state.yml keeps up to date. The checkout itself is cleared
-# of what the last run left. A job there has no root, and needs none: it
-# checks the LLVM the machine keeps (`make toolchain-check`) and installs
-# nothing. Every test runs there.
 #
 # Time: the engine gives the time the named tests may take together
 # (budget_seconds, 40 s in wf-agents.toml), which run-tests.py keeps
@@ -46,10 +33,6 @@
 # two steps' together are under the job's, so a build that hangs is ended by
 # its own limit and the results are still written; the job's ends a job that
 # hangs otherwise. A variable that is set takes the place of its default.
-#
-# It runs only by hand, never on a pull request: the repository is public,
-# and a trigger by a pull request would run anyone's code on the owner's
-# machine.
 name: fast
 run-name: fast ${{ inputs.call }} on ${{ inputs.runner }}
 
@@ -63,10 +46,9 @@ on:
         description: A value only the request that asks for this run knows, which the run's name holds
         required: true
       runner:
-        description: A self-hosted runner label or github for a fresh Ubuntu machine
-        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        description: The machine name the engine uses to find the run
         required: false
-        default: '14900k'
+        default: 'github'
       tests:
         description: The tests to run, each name followed by a line break
         required: false
@@ -80,7 +62,7 @@ on:
         required: false
         default: ''
       work:
-        description: The engine's work this run is for, whose build it keeps; empty for a run a person asks for
+        description: Accepted for calls made with the previous project declaration
         required: false
         default: ''
 
@@ -93,11 +75,11 @@ permissions:
 jobs:
   tests:
     name: tests (${{ inputs.runner }})
-    runs-on: ${{ inputs.runner == 'github' && 'ubuntu-24.04' || fromJSON(format('["self-hosted","{0}"]', inputs.runner)) }}
+    runs-on: ubuntu-24.04
     # The job's limit; the head of this file says where it is set.
     timeout-minutes: ${{ fromJSON(vars.HALO_FAST_JOB_MINUTES || '20') }}
     env:
-      FAST_RUNNER: ${{ inputs.runner }}
+      WHITEFOOT_CACHE: ${{ github.workspace }}/build/whitefoot-cache
       TESTS_JUNIT: ${{ github.workspace }}/build/test-results/tests (${{ inputs.runner }}).xml
       TESTS_SUITE: tests (${{ inputs.runner }})
       TESTS_STOP: ${{ inputs.test_stop }}
@@ -108,40 +90,10 @@ jobs:
           ref: ${{ inputs.commit }}
           submodules: true
           fetch-depth: 0
-          clean: false
-          # No later step pushes, so the token is not left in the checkout,
-          # which the runner keeps.
           persist-credentials: false
 
-      # The machine's runners share /tmp: msgpack's scratch, which the
-      # Makefile puts in /tmp, is the job's own here. The runner context is
-      # not available to a job's env, so the step names it.
       - name: Name the job's msgpack scratch
         run: echo "MSGPACK_SCRATCH=$RUNNER_TEMP/halo-msgpack-check" >> "$GITHUB_ENV"
-
-      # The builds are kept outside the checkout, per work, so all of the
-      # checkout's own goes, the results with it, since run-tests.py adds to
-      # them.
-      - name: Clear what the last run left
-        run: |
-          git clean -ffdxq
-          git submodule foreach --quiet --recursive git clean -ffdxq
-
-      # The work's build: HALO_BUILD for the Makefile, WHITEFOOT_CACHE for
-      # the compiler's cache, made from main's where the work has none yet.
-      - name: Use the build kept for this work
-        env:
-          WORK: ${{ inputs.work }}
-        run: |
-          state=$(.github/fast-state.sh use "$WORK")
-          echo "FAST_STATE=$state" >> "$GITHUB_ENV"
-          echo "HALO_BUILD=$state/build" >> "$GITHUB_ENV"
-          if [ "$FAST_RUNNER" = github ]; then
-            echo "WHITEFOOT_CACHE=$GITHUB_WORKSPACE/build/whitefoot-cache" >> "$GITHUB_ENV"
-          else
-            echo "WHITEFOOT_CACHE=$state/cache" >> "$GITHUB_ENV"
-          fi
-          echo "The build of this run is kept in $state"
 
       # The names given, one a line, and whether they need the compiler.
       - name: Read the names
@@ -176,47 +128,20 @@ jobs:
           echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
           git log --oneline -1 "$design_review_base"
 
-      # The pinned release's Linux compiler runs /usr/bin/clang and links
-      # with LLD of the LLVM major its manifest names. The machine keeps its
-      # own, which no job may change, so the job checks it (make
-      # toolchain-check, which downloads the compiler first when the work's
-      # build lacks it, holding the work's lock) and installs nothing.
       - name: Restore main's compiler cache on GitHub
-        if: inputs.runner == 'github' && steps.names.outputs.compiler == 'true' && hashFiles('whitefoot-kit/ci/compiler-cache/action.yml') != ''
+        if: steps.names.outputs.compiler == 'true' && hashFiles('whitefoot-kit/ci/compiler-cache/action.yml') != ''
         uses: ./whitefoot-kit/ci/compiler-cache
 
       - name: Install the pinned release's LLVM on GitHub
-        if: inputs.runner == 'github' && steps.names.outputs.compiler == 'true'
+        if: steps.names.outputs.compiler == 'true'
         run: make toolchain
 
-      - name: Download the pinned compiler and check the machine's LLVM
-        if: inputs.runner != 'github' && steps.names.outputs.compiler == 'true'
-        run: |
-          .github/fast-state.sh lock "$FAST_STATE" make toolchain-check
-          ld.lld --version
-          /usr/bin/clang --version
-          python3 --version
-
-      # The reference Lua's build and msgpack's run `cc`. Where the machine
-      # has none, `cc` is its /usr/bin/clang, through a link in the job's own
-      # directory.
-      - name: Name a C compiler cc
-        if: steps.names.outputs.compiler == 'true'
-        run: |
-          if ! command -v cc > /dev/null; then
-            mkdir -p "$RUNNER_TEMP/cc"
-            ln -sf /usr/bin/clang "$RUNNER_TEMP/cc/cc"
-            echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
-            echo "cc is /usr/bin/clang"
-          fi
-          "$(command -v cc || echo "$RUNNER_TEMP/cc/cc")" --version | head -n 1
 
       # What each named test builds before it runs, built here so that the
       # budget holds the tests' own time (the head of this file). The Makefile
       # says what a test builds (`make prebuild`); a name it does not know, or a
       # build that fails, is said as a warning and does not stop the run: the
       # test then builds for itself and its compile error is its own failure.
-      # Two runs of one work take turns here, on the work's lock.
       - name: Build what the named tests run
         if: steps.names.outputs.compiler == 'true'
         continue-on-error: true
@@ -224,14 +149,12 @@ jobs:
         run: |
           while IFS= read -r name; do
             # make expands a `$` in a value given on its command line.
-            .github/fast-state.sh lock "$FAST_STATE" \
-              make --no-print-directory prebuild TEST_NAME="${name//\$/\$\$}" \
+            make --no-print-directory prebuild TEST_NAME="${name//\$/\$\$}" \
               || echo "::warning::the build before $name did not finish; the test builds for itself"
           done < "$RUNNER_TEMP/names"
 
       # The step's limit is met before the job's, so the next step still
-      # writes the results; the head of this file says where it is set. Two
-      # runs of one work take turns here, on the work's lock.
+      # writes the results.
       - name: Test
         timeout-minutes: ${{ fromJSON(vars.HALO_FAST_TEST_MINUTES || '12') }}
         run: |
@@ -245,8 +168,7 @@ jobs:
               echo "::warning::whitefoot-kit's run-tests.py has no --budget; the budget of $TESTS_BUDGET s is not kept"
             fi
           fi
-          .github/fast-state.sh lock "$FAST_STATE" \
-            whitefoot-kit/ci/run-tests.py "${budget[@]}" --names "$RUNNER_TEMP/names"
+          whitefoot-kit/ci/run-tests.py "${budget[@]}" --names "$RUNNER_TEMP/names"
 
       - name: Name the job's end in its results
         if: ${{ !cancelled() }}

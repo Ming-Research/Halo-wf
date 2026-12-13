@@ -6,8 +6,7 @@ PY ?= python3
 # Every path is relative to this Makefile, so each target works from any
 # working directory.
 ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
-# What the builds make: build/, or HALO_BUILD where it is set, as fast.yml sets
-# it to the build kept for one work outside the checkout.
+# HALO_BUILD can move the build outside the checkout.
 BUILD := $(or $(HALO_BUILD),$(ROOT)/build)
 
 # The live design trees of Design-skill's form: every root node file directly
@@ -296,9 +295,7 @@ hosts-vm-programs: $(PIN) $(WHITEFOOTC) FORCE
 	@$(BUILD_PROGRAM) --graph $(ROOT)/tests/halo-vm/modules.wfg --entry smoke -o $(HOSTS)/vm-smoke
 	@$(BUILD_PROGRAM) --graph $(ROOT)/tests/halo-vm/modules.wfg --entry suite -o $(HOSTS)/vm-suite
 
-# What fast-state.yml builds on main, so that a work's first fast run starts
-# from it: the test programs that need no mutant, and the reference Lua. It
-# runs no test.
+# The cache job on main builds these programs without running the tests.
 test-programs: $(E2E_TEST) hosts-vm-programs hosts-lib reference-lua
 
 hosts-lib: $(PIN) $(WHITEFOOTC) FORCE
