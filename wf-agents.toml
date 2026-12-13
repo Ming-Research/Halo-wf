@@ -36,10 +36,7 @@ expected = [
 [ci.fast]
 # Runs only the tests it is given, after the compiler and its LLVM where they need it.
 workflow = "fast.yml"
-# The owner's own machine, the self-hosted runner 14900k: an agent waits for this workflow each time it asks for tests,
-# and that machine keeps each work's build (the compiler, the test programs, the reference Lua and the compiler's cache)
-# between its runs, so a run builds again only what the work changed. Every test runs there; none needs root.
-runners = ["14900k"]
+runners = ["github"]
 # How long the named tests may take together: the engine refuses a request whose tests' median times in the project's
 # earlier fast runs (all of them, none dropped for age) add up to more, naming each test with its median, and fast.yml
 # stops the tests at it. What a test builds first is built by a step of fast.yml before the tests (`make prebuild`), so
@@ -48,8 +45,6 @@ runners = ["14900k"]
 budget = "40s"
 # The input that takes how long the named tests may take together, which fast.yml gives run-tests.py as its budget.
 budget_input = "budget_seconds"
-# The input that takes the work's number, by which fast.yml keeps the work's build.
-work_input = "work"
 # fast.yml's job has a limit of 20 minutes (HALO_FAST_JOB_MINUTES); a run not complete by then is cancelled, and said
 # as what it found.
 too_long = "25m"
